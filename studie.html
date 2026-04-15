@@ -328,9 +328,9 @@
         </header>
 
         <div class="mode-selector">
-            <button class="mode-btn active" onclick="switchMode('study')">📚 Studeren</button>
-            <button class="mode-btn" onclick="switchMode('quiz')">❓ Quiz</button>
-            <button class="mode-btn" onclick="switchMode('flashcards')">🎴 Flashcards</button>
+            <button class="mode-btn active" onclick="switchMode('study', event)">📚 Studeren</button>
+            <button class="mode-btn" onclick="switchMode('quiz', event)">❓ Quiz</button>
+            <button class="mode-btn" onclick="switchMode('flashcards', event)">🎴 Flashcards</button>
         </div>
 
         <div class="content-area">
@@ -359,6 +359,13 @@
     </div>
 
     <script>
+        // HTML-escape helper to prevent XSS when interpolating into innerHTML
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.appendChild(document.createTextNode(str));
+            return div.innerHTML;
+        }
+
         // Geluidseffecten
         const correctSound = new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBTGH0fPTgjMGHm7A7+OZURE');
         const incorrectSound = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAABAAgAZGF0YQAAAAA=');
@@ -518,10 +525,10 @@
         let currentFlashcardIndex = 0;
         let flashcards = [];
 
-        function switchMode(mode) {
+        function switchMode(mode, evt) {
             currentMode = mode;
             document.querySelectorAll('.mode-btn').forEach(btn => btn.classList.remove('active'));
-            event.target.classList.add('active');
+            evt.target.classList.add('active');
             
             document.getElementById('study-mode').style.display = 'none';
             document.getElementById('quiz-mode').classList.remove('active');
@@ -546,9 +553,9 @@
             themeList.style.display = 'grid';
             
             themeList.innerHTML = studyData.themes.map(theme => `
-                <div class="theme-card" onclick="showChapters(${theme.id})">
-                    <h3>${theme.title}</h3>
-                    <p>${theme.chapters.length} hoofdstukken</p>
+                <div class="theme-card" onclick="showChapters(${Number(theme.id)})">
+                    <h3>${escapeHtml(theme.title)}</h3>
+                    <p>${Number(theme.chapters.length)} hoofdstukken</p>
                 </div>
             `).join('');
         }
@@ -559,14 +566,14 @@
             
             chapterDetails.innerHTML = `
                 <button class="back-btn" onclick="showThemes()">← Terug naar thema's</button>
-                <h2 style="color: #667eea; margin-bottom: 20px;">${theme.title}</h2>
+                <h2 style="color: #667eea; margin-bottom: 20px;">${escapeHtml(theme.title)}</h2>
                 ${theme.chapters.map(chapter => `
                     <div class="chapter-item">
-                        <h4>${chapter.title}</h4>
+                        <h4>${escapeHtml(chapter.title)}</h4>
                         ${chapter.content.map(item => `
                             <div style="margin: 10px 0; padding: 10px; background: white; border-radius: 5px;">
-                                <strong style="color: #667eea;">❓ ${item.q}</strong>
-                                <p style="margin-top: 8px;">✅ ${item.a}</p>
+                                <strong style="color: #667eea;">❓ ${escapeHtml(item.q)}</strong>
+                                <p style="margin-top: 8px;">✅ ${escapeHtml(item.a)}</p>
                             </div>
                         `).join('')}
                     </div>
@@ -597,7 +604,7 @@
                 document.getElementById('quiz-content').innerHTML = `
                     <div style="text-align: center; padding: 40px;">
                         <h2 style="color: #667eea; margin-bottom: 20px;">Quiz Voltooid! 🎉</h2>
-                        <p style="font-size: 2em; margin-bottom: 20px;">Score: ${score}/${quizQuestions.length}</p>
+                        <p style="font-size: 2em; margin-bottom: 20px;">Score: ${Number(score)}/${Number(quizQuestions.length)}</p>
                         <button class="nav-btn" onclick="startQuiz()">Opnieuw Starten</button>
                     </div>
                 `;
@@ -612,16 +619,24 @@
             document.getElementById('score-display').textContent = `Vraag ${currentQuizIndex + 1}/${quizQuestions.length} • Score: ${score}`;
             document.getElementById('progress-fill').style.width = `${((currentQuizIndex) / quizQuestions.length) * 100}%`;
             
-            document.getElementById('quiz-content').innerHTML = `
+            const quizContentEl = document.getElementById('quiz-content');
+            quizContentEl.innerHTML = `
                 <div class="question-card">
-                    <div class="question-text">${question.q}</div>
-                    ${answers.map(answer => `
-                        <button class="answer-btn" onclick="checkAnswer('${answer.replace(/'/g, "\\'")}', '${question.a.replace(/'/g, "\\'")}')">${answer}</button>
+                    <div class="question-text">${escapeHtml(question.q)}</div>
+                    ${answers.map((answer, idx) => `
+                        <button class="answer-btn" data-answer-index="${idx}">${escapeHtml(answer)}</button>
                     `).join('')}
                     <div id="feedback"></div>
                 </div>
                 <button class="nav-btn next-btn" id="next-btn" onclick="nextQuestion()">Volgende Vraag ➡️</button>
             `;
+            // Attach click handlers via event delegation instead of inline onclick
+            quizContentEl.querySelectorAll('.answer-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const idx = Number(this.getAttribute('data-answer-index'));
+                    checkAnswer(answers[idx], question.a);
+                });
+            });
         }
 
         function checkAnswer(selected, correct) {
@@ -644,12 +659,12 @@
             
             if (selected === correct) {
                 score++;
-                feedback.innerHTML = '<div class="feedback-message correct">🎉 Correct! Goed gedaan!</div>';
+                feedback.innerHTML = '<div class="feedback-message correct">Correct! Goed gedaan!</div>';
                 try {
                     correctSound.play().catch(e => console.log('Sound play failed'));
                 } catch(e) {}
             } else {
-                feedback.innerHTML = `<div class="feedback-message incorrect">❌ Helaas, het juiste antwoord is: ${correct}</div>`;
+                feedback.innerHTML = `<div class="feedback-message incorrect">Helaas, het juiste antwoord is: ${escapeHtml(correct)}</div>`;
                 try {
                     incorrectSound.play().catch(e => console.log('Sound play failed'));
                 } catch(e) {}
@@ -687,12 +702,12 @@
                 <div class="flashcard" onclick="this.classList.toggle('flipped')">
                     <div class="flashcard-front">
                         <h3 style="color: #667eea; margin-bottom: 20px;">Vraag:</h3>
-                        <p style="font-size: 1.3em;">${card.q}</p>
+                        <p style="font-size: 1.3em;">${escapeHtml(card.q)}</p>
                         <p style="margin-top: 30px; color: #999;">Klik om antwoord te zien</p>
                     </div>
                     <div class="flashcard-back">
                         <h3 style="color: #4CAF50; margin-bottom: 20px;">Antwoord:</h3>
-                        <p style="font-size: 1.2em;">${card.a}</p>
+                        <p style="font-size: 1.2em;">${escapeHtml(card.a)}</p>
                     </div>
                 </div>
             `;
